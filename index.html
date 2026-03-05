@@ -1,0 +1,274 @@
+<!DOCTYPE html><html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Brain Reactor Ultra</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"><style>
+:root{
+ --bg:#020617; --card:rgba(15,23,42,.6); --accent:#38bdf8;
+ --success:#22c55e; --error:#f43f5e; --gold:#fbbf24;
+}
+
+*{box-sizing:border-box}
+body{
+ margin:0; font-family:Inter,system-ui; color:#fff;
+ display:flex; justify-content:center; align-items:center;
+ min-height:100vh; overflow:hidden;
+ background: linear-gradient(rgba(2,6,23,.85),rgba(2,6,23,.95)), url("1771741910288.png");
+ background-size:cover; background-position:center;
+ animation:bgMove 25s ease-in-out infinite;
+}
+
+@keyframes bgMove{ 0%,100%{background-position:center 0%} 50%{background-position:center 5%} }
+
+body.flash{ animation:flash .35s; }
+@keyframes flash{ 0%{background-color:rgba(244,63,94,0.6)} 100%{background-color:transparent} }
+
+.container{
+ width:95%; max-width:420px; text-align:center;
+ background:var(--card); padding:2.3rem 1.4rem; border-radius:32px;
+ backdrop-filter:blur(25px); border:1px solid rgba(56,189,248,.3);
+ box-shadow:0 20px 50px rgba(0,0,0,0.5); transition: 0.3s;
+}
+
+.logo-box{
+ width:80px; height:80px; margin:0 auto 15px; background:var(--accent);
+ border-radius:22px; display:flex; align-items:center; justify-content:center;
+ font-size:42px; box-shadow:0 0 30px rgba(56,189,248,.5); animation:pulse 2s infinite;
+}
+@keyframes pulse{ 0%,100%{transform:scale(1)} 50%{transform:scale(1.08)} }
+
+.btn-group{display:flex; flex-direction:column; gap:12px; margin-top:25px}
+button{
+ padding:16px; font-size:16px; font-weight:700; border:none; border-radius:18px;
+ cursor:pointer; transition:.15s; background:var(--accent); color:#020617;
+}
+button:active{transform:scale(0.96)}
+
+.option-btn{ background:rgba(255,255,255,.07); color:#fff; border:1px solid rgba(255,255,255,.1); font-size:22px; }
+
+.progress-bar{ height:6px; background:rgba(255,255,255,0.1); border-radius:10px; margin:20px 0; overflow:hidden }
+.fill{ height:100%; width:100%; background:var(--accent); transition:width .05s linear }
+
+.task{ font-size:42px; font-weight:800; min-height:130px; display:flex; align-items:center; justify-content:center; transition: transform 0.1s; }
+
+.hidden{display:none!important}
+.shake{animation:shake .3s}
+@keyframes shake{ 0%,100%{transform:translateX(0)} 25%{transform:translateX(-8px)} 75%{transform:translateX(8px)} }
+
+.streak-fire{ color:var(--gold); font-weight:900; text-shadow:0 0 10px rgba(251,191,36,0.6) }
+#resStats{ text-align:left; background:rgba(0,0,0,0.3); padding:18px; border-radius:20px; margin:15px 0; font-size:14px; line-height:1.7; border:1px solid rgba(255,255,255,0.05); }
+</style></head>
+<body>
+
+<div class="container" id="homeScreen">
+    <div class="logo-box">🧠</div>
+    <h1>BRAIN REACTOR</h1>
+    <p style="color:#94a3b8; font-size:14px; margin-top:8px">Quantum Cognitive Analysis</p>
+    <div id="highScoreHome" style="color:var(--gold); font-weight:bold; margin-top:12px; font-size:14px"></div>
+    <div class="btn-group">
+        <button onclick="initGame('solo')">SOLO BLITZ</button>
+        <button onclick="initGame('friend')" style="background:transparent; color:var(--accent); border:2px solid var(--accent)">FRIEND VS MODE</button>
+    </div>
+</div>
+
+<div class="container hidden" id="gameScreen">
+    <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:800; letter-spacing:1px; color:var(--accent)">
+        <span id="playerLabel">PLAYER 1</span>
+        <span id="scoreDisplay">SCORE: 0</span>
+    </div>
+    <div class="progress-bar"><div class="fill" id="timerBar"></div></div>
+    <div class="task" id="taskDisplay"></div>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px" id="optionsBox">
+        <button class="option-btn" id="opt0"></button>
+        <button class="option-btn" id="opt1"></button>
+        <button class="option-btn" id="opt2"></button>
+        <button class="option-btn" id="opt3"></button>
+    </div>
+</div>
+
+<div class="container hidden" id="passScreen">
+    <h1 style="color:var(--accent)">TURN COMPLETE</h1>
+    <p style="margin:20px 0; color:#94a3b8">Pass the reactor to <b>PLAYER 2</b></p>
+    <button onclick="startTurn()" style="width:100%">INITIALIZE</button>
+</div>
+
+<div class="container hidden" id="resultScreen">
+    <h1>REACTOR REPORT</h1>
+    <div id="resStats"></div>
+    <button onclick="location.reload()" style="width:100%; background:white; color:black">REBOOT SYSTEM</button>
+</div>
+
+<script>
+const audioCtx = new(window.AudioContext || window.webkitAudioContext)();
+function sfx(f, t, d) {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = t; o.frequency.value = f;
+    g.gain.setValueAtTime(.1, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(.01, audioCtx.currentTime + d);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + d);
+}
+
+const savedBest = localStorage.getItem('br_ultra_best') || 0;
+if(savedBest > 0) document.getElementById('highScoreHome').innerText = "SYSTEM RECORD: " + savedBest;
+
+let game = {
+    mode: 'solo', activePlayer: 0, scores: [0, 0],
+    round: 0, maxRounds: 15, timer: null, answer: null,
+    streak: 0, heat: 1, stats: { math: [0,0], reflex: [0,0], logic: [0,0], memory: [0,0] }
+};
+
+function initGame(m) {
+    game.mode = m;
+    game.activePlayer = 0;
+    game.scores = [0, 0];
+    game.stats = { math: [0,0], reflex: [0,0], logic: [0,0], memory: [0,0] };
+    document.getElementById('homeScreen').classList.add('hidden');
+    startTurn();
+}
+
+function startTurn() {
+    game.round = 0; game.streak = 0; game.heat = 1;
+    document.getElementById('passScreen').classList.add('hidden');
+    document.getElementById('gameScreen').classList.remove('hidden');
+    document.getElementById('playerLabel').innerText = "PLAYER " + (game.activePlayer + 1);
+    nextTask();
+}
+
+function nextTask() {
+    if (game.mode === 'friend' && game.round >= game.maxRounds) {
+        if (game.activePlayer === 0) {
+            game.activePlayer = 1;
+            document.getElementById('gameScreen').classList.add('hidden');
+            document.getElementById('passScreen').classList.remove('hidden');
+        } else showResults();
+        return;
+    }
+
+    game.heat = 1 + Math.floor(game.round / 4); // Feature 1: Difficulty Scaling
+    let type = Math.floor(Math.random() * 4);
+    let q, a, opts = [], cat;
+
+    if (type === 0) { // MATH
+        cat = 'math';
+        let range = 8 * game.heat;
+        let x = 2 + Math.floor(Math.random() * range);
+        let y = 2 + Math.floor(Math.random() * (range/2 + 5));
+        q = `${x} × ${y}`; a = x * y;
+        opts = [a, a + 2, a - 3, a + 10].sort(() => Math.random() - .5);
+    } 
+    else if (type === 1) { // STROOP (Logic)
+        cat = 'logic';
+        const colors = ['RED', 'BLUE', 'GREEN', 'YELLOW', 'PURPLE'];
+        let t = colors[Math.floor(Math.random() * Math.min(game.heat + 2, 5))];
+        let c = colors[Math.floor(Math.random() * Math.min(game.heat + 2, 5))];
+        q = `<span style="color:${c.toLowerCase()}">${t}</span>`;
+        a = (t === c ? 'YES' : 'NO');
+        opts = ['YES', 'NO'];
+    } 
+    else if (type === 2) { // MEMORY (Stars & Sparkles)
+        cat = 'memory';
+        const stars = ['⭐', '🌟', '✨', '✴️', '🔅', '💫']; // High similarity icons
+        let pick = stars[Math.floor(Math.random() * stars.length)];
+        document.getElementById('taskDisplay').innerHTML = pick;
+        
+        let flashTime = Math.max(900 - (game.heat * 120), 250);
+        setTimeout(() => {
+            document.getElementById('taskDisplay').innerHTML = "?";
+            game.answer = pick;
+            let finalOpts = [...stars].sort(() => Math.random() - 0.5).slice(0, 4);
+            if(!finalOpts.includes(pick)) finalOpts[0] = pick;
+            renderButtons(finalOpts.sort(() => Math.random() - 0.5), pick, cat);
+        }, flashTime);
+        startTimer(cat); return;
+    } 
+    else { // REFLEX
+        cat = 'reflex';
+        const arr = ['⬆️', '⬇️', '⬅️', '➡️'];
+        a = arr[Math.floor(Math.random() * 4)];
+        q = a; opts = [...arr].sort(() => Math.random() - .5);
+    }
+
+    game.answer = a;
+    renderButtons(opts, a, cat);
+    document.getElementById('taskDisplay').innerHTML = q;
+    startTimer(cat);
+}
+
+function renderButtons(opts, correct, cat) {
+    const btns = document.querySelectorAll('.option-btn');
+    btns.forEach((b, i) => {
+        if (!opts[i]) { b.classList.add('hidden'); return; }
+        b.classList.remove('hidden');
+        b.innerText = opts[i];
+        b.onclick = () => check(opts[i], correct, cat);
+    });
+}
+
+function startTimer(cat) {
+    clearInterval(game.timer);
+    const limit = 3500; // Fixed 3.5s per Feature 1
+    const start = Date.now();
+    game.timer = setInterval(() => {
+        let p = 1 - (Date.now() - start) / limit;
+        document.getElementById('timerBar').style.width = (p * 100) + '%';
+        if (p <= 0) check(null, game.answer, cat);
+    }, 20);
+}
+
+function check(val, correct, cat) {
+    clearInterval(game.timer);
+    game.stats[cat][1]++; 
+
+    if (val === correct && val !== null) {
+        sfx(880, 'sine', .1);
+        game.stats[cat][0]++; game.streak++;
+        
+        // Feature 4: Juice
+        document.getElementById('taskDisplay').style.transform = "scale(1.2)";
+        setTimeout(() => document.getElementById('taskDisplay').style.transform = "scale(1)", 100);
+
+        let mult = game.streak >= 5 ? 2 : game.streak >= 3 ? 1.5 : 1;
+        game.scores[game.activePlayer] += 10 * mult;
+        document.getElementById('scoreDisplay').innerHTML = `SCORE: ${Math.floor(game.scores[game.activePlayer])} ${mult > 1 ? '<span class="streak-fire">'+mult+'x 🔥</span>' : ''}`;
+        game.round++; nextTask();
+    } else {
+        if (navigator.vibrate) navigator.vibrate(100); // Feature 4: Haptic
+        sfx(150, 'triangle', .2);
+        document.body.classList.add('flash');
+        setTimeout(() => document.body.classList.remove('flash'), 300);
+        game.streak = 0;
+        document.getElementById('gameScreen').classList.add('shake');
+        setTimeout(() => document.getElementById('gameScreen').classList.remove('shake'), 250);
+        if (game.mode === 'solo') showResults(); else { game.round++; nextTask(); }
+    }
+}
+
+function showResults() {
+    document.getElementById('gameScreen').classList.add('hidden');
+    document.getElementById('resultScreen').classList.remove('hidden');
+    const res = document.getElementById('resStats');
+    
+    let currentScore = Math.floor(game.scores[0]);
+    let top = localStorage.getItem('br_ultra_best') || 0;
+    if(currentScore > top && game.mode === 'solo') {
+        localStorage.setItem('br_ultra_best', currentScore);
+        top = currentScore;
+    }
+
+    const getRate = (c) => game.stats[c][1] ? Math.round((game.stats[c][0]/game.stats[c][1])*100) : 0;
+    
+    res.innerHTML = `
+        <div style="text-align:center; margin-bottom:15px; border-bottom:1px solid #333; padding-bottom:10px;">
+            <span style="font-size:24px; color:var(--accent)">SCORE: ${currentScore}</span><br>
+            <span style="color:var(--gold)">BEST: ${top}</span>
+        </div>
+        <b>ANALYTICS:</b><br>
+        🔢 Math Precision: ${getRate('math')}%<br>
+        ⚡ Reflex Trigger: ${getRate('reflex')}%<br>
+        🧠 Logic Filter: ${getRate('logic')}%<br>
+        💾 Memory Buffer: ${getRate('memory')}%
+    `;
+}
+</script></body></html>
+
